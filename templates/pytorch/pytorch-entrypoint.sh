@@ -75,10 +75,8 @@ fi
 # it) is started again, as containerd is, so Docker comes back by itself once
 # space is freed; nothing else restarts it (DAH-6895). A failed first start still
 # ends the pod (start_docker returns non-zero before this runs).
-# Alive and not a zombie: once the entrypoint execs the caller's command, that
-# command is dockerd's parent and may never reap it, so kill -0 alone would
-# still see a dead dockerd.
-running() {
+# kill -0 alone still sees a dead dockerd: the caller's command becomes its parent and may never reap it.
+is_alive_and_not_zombie() {
     kill -0 "$1" 2>/dev/null && [ "$(sed -E 's/.*\) ([A-Z]).*/\1/' "/proc/$1/stat" 2>/dev/null)" != Z ]
 }
 
@@ -90,12 +88,12 @@ supervise_dockerd() {
     set +e
     local pid=$1 owner
     while :; do
-        while running "$pid"; do sleep 1; done
+        while is_alive_and_not_zombie "$pid"; do sleep 1; done
         sleep 2
         if curl -sf --max-time 1 --unix-socket /var/run/docker.sock http://localhost/_ping >/dev/null 2>&1; then continue; fi
         owner=$(cat /var/run/docker.pid 2>/dev/null)
         # The name check skips a PID that a dead dockerd left and another process got since.
-        if [ -n "$owner" ] && running "$owner" && [ "$(cat "/proc/$owner/comm" 2>/dev/null)" = dockerd ]; then
+        if [ -n "$owner" ] && is_alive_and_not_zombie "$owner" && [ "$(cat "/proc/$owner/comm" 2>/dev/null)" = dockerd ]; then
             pid=$owner
             continue
         fi
