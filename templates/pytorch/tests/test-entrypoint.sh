@@ -53,10 +53,20 @@ case "$STUB_DOCKERD" in
       rm "$CASE_DIR/docker-ready"; touch "$CASE_DIR/dockerd-died"; exit 1
     fi
     touch "$CASE_DIR/dockerd-restarted" "$CASE_DIR/docker-ready"; echo $$ >> "$CASE_DIR/pids"; exec sleep 30 ;;
+  # dies-once and leaves a pidfile whose PID now belongs to another live process.
+  dies-pid-reused)
+    if [ ! -e "$CASE_DIR/dockerd-died" ]; then
+      touch "$CASE_DIR/docker-ready"; sleep 0.5; sleep 30 & echo $! | tee -a "$CASE_DIR/pids" > "$CASE_DIR/var/run/docker.pid"
+      rm "$CASE_DIR/docker-ready"; touch "$CASE_DIR/dockerd-died"; exit 1
+    fi
+    touch "$CASE_DIR/dockerd-restarted" "$CASE_DIR/docker-ready"; echo $$ >> "$CASE_DIR/pids"; exec sleep 30 ;;
   # `service docker restart` by hand: the first dockerd stops and a new one, not started by the entrypoint,
   # writes the pidfile and takes the socket. Any later start by the entrypoint is a second dockerd.
   handover)
-    if [ -n "${STUB_MANUAL:-}" ]; then echo $$ > "$CASE_DIR/var/run/docker.pid"; echo $$ >> "$CASE_DIR/pids"; exec sleep 30; fi
+    # no exec: the process stays named dockerd
+    if [ -n "${STUB_MANUAL:-}" ]; then
+      echo $$ > "$CASE_DIR/var/run/docker.pid"; echo $$ >> "$CASE_DIR/pids"; sleep 30 & echo $! >> "$CASE_DIR/pids"; wait
+    fi
     if [ -e "$CASE_DIR/dockerd-handed-over" ]; then touch "$CASE_DIR/second-dockerd"; echo $$ >> "$CASE_DIR/pids"; exec sleep 30; fi
     echo $$ > "$CASE_DIR/var/run/docker.pid"; touch "$CASE_DIR/docker-ready"; sleep 0.5
     touch "$CASE_DIR/dockerd-handed-over"; STUB_MANUAL=1 "$0" </dev/null >/dev/null 2>&1 & exit 0 ;;
@@ -178,6 +188,11 @@ else flunk "dockerd died on a full disk: exit $rc (124 = still up), restarted: $
 STUB_DOCKERD=handover run_entrypoint 5 "$work/start.sh"; rc=$?
 if [ $rc -eq 124 ] && [ ! -e "$dir/second-dockerd" ] && [ -s "$dir/var/run/docker.pid" ]; then pass "a dockerd restarted by hand gets no second dockerd"
 else flunk "dockerd restarted by hand: exit $rc (124 = still up), second dockerd: $([ -e "$dir/second-dockerd" ] && echo yes || echo no), pidfile: $([ -s "$dir/var/run/docker.pid" ] && echo kept || echo deleted)"; fi
+
+# 14. dockerd dies and its pidfile names a PID that another process got since → dockerd is started again.
+STUB_DOCKERD=dies-pid-reused run_entrypoint 5 "$work/start.sh"; rc=$?
+if [ $rc -eq 124 ] && [ -e "$dir/dockerd-restarted" ]; then pass "a stale pidfile with a reused PID does not stop the restart"
+else flunk "stale pidfile with a reused PID: exit $rc (124 = still up), restarted: $([ -e "$dir/dockerd-restarted" ] && echo yes || echo no)"; fi
 
 # 11. daemon.json names the containerd the entrypoint runs (no second containerd from a hand-started dockerd).
 if python3 -c 'import json,sys; sys.exit(json.load(open(sys.argv[1])).get("containerd") != "/var/run/docker/containerd/containerd.sock")' "$here/../daemon.json"; then
