@@ -1,4 +1,6 @@
 {
+    "containerd": "/var/run/docker/containerd/containerd.sock",
+    "live-restore": true,
     "runtimes": {
         "nvidia": {
             "args": [],

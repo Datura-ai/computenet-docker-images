@@ -43,7 +43,7 @@ Security note: treat any shell, SSH, or Jupyter access to this image as access t
 
 The nested daemon registers the NVIDIA runtime, but does not make it the default runtime for every child container. Use Docker's GPU flags or the explicit NVIDIA runtime for child containers that need GPU access.
 
-In images built from this revision (earlier ones leave `containerd` to `dockerd`), if `containerd` exits, the entrypoint starts it again after a second, as `dockerd` does for a `containerd` it runs itself; nested containers keep running meanwhile. `dockerd` is not restarted: if it exits after the pod is up, `docker` inside the pod stops answering until the pod restarts.
+In images built from this revision (earlier ones leave `containerd` to `dockerd`), if `containerd` exits, the entrypoint starts it again after a second, as `dockerd` does for a `containerd` it runs itself; nested containers keep running meanwhile. If `dockerd` exits after it answered (for example, when `/var/lib/docker` is full), the entrypoint starts it again after two seconds, so `docker` comes back once space is free. The nested containers keep running: `live-restore` in `daemon.json` makes the new `dockerd` take them over instead of stopping them. A `dockerd` that you start yourself is kept, and no second one is started (the image has no `service docker` script). With `live-restore` on, `docker swarm init` inside the pod fails: swarm mode does not work with it.
 
 ## `-lium1` variants (group `lium`)
 
