@@ -82,13 +82,21 @@ running() {
     kill -0 "$1" 2>/dev/null && [ "$(sed -E 's/.*\) ([A-Z]).*/\1/' "/proc/$1/stat" 2>/dev/null)" != Z ]
 }
 
+# A dockerd restarted by hand (service docker restart) is watched, not doubled: its
+# pidfile or an answering socket means one is up, and a second one would take
+# docker.sock from it.
 supervise_dockerd() {
-    local pid=$1
+    # A failed write to a full disk must not end the loop.
+    set +e
+    local pid=$1 owner
     while :; do
         while running "$pid"; do sleep 1; done
+        sleep 2
+        owner=$(cat /var/run/docker.pid 2>/dev/null)
+        if [ -n "$owner" ] && running "$owner"; then pid=$owner; continue; fi
+        if curl -sf --max-time 1 --unix-socket /var/run/docker.sock http://localhost/_ping >/dev/null 2>&1; then continue; fi
         echo "dockerd exited; starting it again" >> /var/log/dockerd.log 2>/dev/null
         rm -f /var/run/docker.pid
-        sleep 2
         dockerd --host=unix:///var/run/docker.sock >> /var/log/dockerd.log 2>&1 &
         pid=$!
     done

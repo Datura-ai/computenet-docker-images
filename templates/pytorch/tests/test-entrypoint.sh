@@ -8,7 +8,8 @@
 #   - the wait for dockerd ends after its deadline when dockerd accepts but never answers (cut from 30 s to 3 s);
 #   - a containerd that exits is started again, whatever its exit code;
 #   - a dockerd that exits after it answered is started again, with no --containerd flag (the address is in
-#     daemon.json, so a dockerd started by hand uses the same containerd, DAH-6895).
+#     daemon.json, so a dockerd started by hand uses the same containerd, DAH-6895), also when dockerd.log
+#     cannot be written; a dockerd restarted by hand gets no second dockerd beside it.
 #
 # Usage: templates/pytorch/tests/test-entrypoint.sh
 #        ENTRYPOINT=<file> templates/pytorch/tests/test-entrypoint.sh   (another revision of the entrypoint)
@@ -40,10 +41,25 @@ case "$STUB_DOCKERD" in
   fail) echo "failed to start daemon: invalid daemon.json" >&2; exit 1 ;;
   dies-once)
     if [ ! -e "$CASE_DIR/dockerd-died" ]; then
-      touch "$CASE_DIR/docker-ready"; sleep 0.5; touch "$CASE_DIR/dockerd-died"; exit 1
+      touch "$CASE_DIR/docker-ready"; sleep 0.5; rm "$CASE_DIR/docker-ready"; touch "$CASE_DIR/dockerd-died"; exit 1
     fi
-    touch "$CASE_DIR/dockerd-restarted"; echo $$ >> "$CASE_DIR/pids"; exec sleep 30 ;;
+    touch "$CASE_DIR/dockerd-restarted" "$CASE_DIR/docker-ready"; echo $$ >> "$CASE_DIR/pids"; exec sleep 30 ;;
   ready:*) echo $$ >> "$CASE_DIR/pids"; sleep "${STUB_DOCKERD#ready:}"; touch "$CASE_DIR/docker-ready"; exec sleep 30 ;;
+  # dies-once on a full disk: dockerd.log cannot be written for 3 s after it dies.
+  dies-log-full)
+    if [ ! -e "$CASE_DIR/dockerd-died" ]; then
+      touch "$CASE_DIR/docker-ready"; sleep 0.5; chmod 444 "$CASE_DIR/var/log/dockerd.log"
+      (sleep 3; chmod 644 "$CASE_DIR/var/log/dockerd.log") &
+      rm "$CASE_DIR/docker-ready"; touch "$CASE_DIR/dockerd-died"; exit 1
+    fi
+    touch "$CASE_DIR/dockerd-restarted" "$CASE_DIR/docker-ready"; echo $$ >> "$CASE_DIR/pids"; exec sleep 30 ;;
+  # `service docker restart` by hand: the first dockerd stops and a new one, not started by the entrypoint,
+  # writes the pidfile and takes the socket. Any later start by the entrypoint is a second dockerd.
+  handover)
+    if [ -n "${STUB_MANUAL:-}" ]; then echo $$ > "$CASE_DIR/var/run/docker.pid"; echo $$ >> "$CASE_DIR/pids"; exec sleep 30; fi
+    if [ -e "$CASE_DIR/dockerd-handed-over" ]; then touch "$CASE_DIR/second-dockerd"; echo $$ >> "$CASE_DIR/pids"; exec sleep 30; fi
+    echo $$ > "$CASE_DIR/var/run/docker.pid"; touch "$CASE_DIR/docker-ready"; sleep 0.5
+    touch "$CASE_DIR/dockerd-handed-over"; STUB_MANUAL=1 "$0" </dev/null >/dev/null 2>&1 & exit 0 ;;
 esac
 STUB
 # STUB_CURL=hang: the socket accepts and never answers, so curl waits out its --max-time 1 (exit 28).
@@ -152,6 +168,16 @@ for cmd in "$work/start.sh" "sleep 30"; do
   if [ $rc -eq 124 ] && [ -e "$dir/dockerd-restarted" ]; then pass "a dockerd that dies after it answered is restarted ($cmd)"
   else flunk "dockerd died after it answered ($cmd): exit $rc (124 = still up), restarted: $([ -e "$dir/dockerd-restarted" ] && echo yes || echo no)"; fi
 done
+
+# 12. dockerd.log cannot be written when dockerd dies (a full disk) → the supervisor still starts dockerd again.
+STUB_DOCKERD=dies-log-full run_entrypoint 9 "$work/start.sh"; rc=$?
+if [ $rc -eq 124 ] && [ -e "$dir/dockerd-restarted" ]; then pass "a dockerd that dies on a full disk is restarted"
+else flunk "dockerd died on a full disk: exit $rc (124 = still up), restarted: $([ -e "$dir/dockerd-restarted" ] && echo yes || echo no)"; fi
+
+# 13. dockerd restarted by hand → the entrypoint watches the new one and starts no second dockerd; its pidfile stays.
+STUB_DOCKERD=handover run_entrypoint 5 "$work/start.sh"; rc=$?
+if [ $rc -eq 124 ] && [ ! -e "$dir/second-dockerd" ] && [ -s "$dir/var/run/docker.pid" ]; then pass "a dockerd restarted by hand gets no second dockerd"
+else flunk "dockerd restarted by hand: exit $rc (124 = still up), second dockerd: $([ -e "$dir/second-dockerd" ] && echo yes || echo no), pidfile: $([ -s "$dir/var/run/docker.pid" ] && echo kept || echo deleted)"; fi
 
 # 11. daemon.json names the containerd the entrypoint runs (no second containerd from a hand-started dockerd).
 if python3 -c 'import json,sys; sys.exit(json.load(open(sys.argv[1])).get("containerd") != "/var/run/docker/containerd/containerd.sock")' "$here/../daemon.json"; then
