@@ -71,6 +71,33 @@ docker run --rm --gpus all daturaai/pytorch:2.12.0-py3.12-cuda13.0.2-devel-ubunt
 
 The `lium` group is not part of `default`; the tags are opt-in until the backend's `DOCKER_IMAGES` list adopts them.
 
+### arm64: `-lium4` (cuda13.0.2)
+
+`2.12.0-py3.12-cuda13.0.2-devel-ubuntu24.04-dind-lium4` is a list of two images, so GB10 / Grace (arm64) hosts can
+run the default template:
+
+- `linux/amd64`: `-lium3`'s amd64 image (`sha256:ee858a1af34966b8406fbb7d6077b941b51af428a61151353cdf47c52cfc3d76`,
+  the next default that nodes pre-pull), by digest and unchanged, so an amd64 node that holds it fetches only the new list;
+- `linux/arm64`: target `2120-py312-cuda1302-devel-ubuntu2404-dind-lium4-arm64`, built on `daturaai/dind:0.0.4`
+  (the first dind with an arm64 image) from the aarch64 `cu130` torch wheels and NVIDIA's `sbsa` CUDA repository.
+
+Never push to a tag that already exists, `-lium4` included: nodes and the validator hold its digest.
+
+```bash
+cd templates/pytorch
+REPO=daturaai/pytorch; TAG=2.12.0-py3.12-cuda13.0.2-devel-ubuntu24.04-dind-lium4
+AMD64=sha256:ee858a1af34966b8406fbb7d6077b941b51af428a61151353cdf47c52cfc3d76   # -lium3's amd64 image
+docker manifest inspect "$REPO:$TAG" >/dev/null 2>&1 && { echo "$TAG exists; use the next -liumN"; exit 1; }
+BUILDX_BAKE_ENTITLEMENTS_FS=0 docker buildx bake --push 2120-py312-cuda1302-devel-ubuntu2404-dind-lium4-arm64
+ARM64=$(docker buildx imagetools inspect "$REPO:$TAG-arm64" --format '{{json .Manifest}}' \
+  | python3 -c 'import json,sys; m=json.load(sys.stdin); print(next((d["digest"] for d in m.get("manifests", []) if d.get("platform", {}).get("architecture") == "arm64"), m["digest"]))')
+docker manifest create "$REPO:$TAG" "$REPO@$AMD64" "$REPO@$ARM64"
+docker manifest push "$REPO:$TAG"
+docker buildx imagetools inspect "$REPO:$TAG"   # two platforms; amd64 digest = $AMD64
+```
+
+`docker manifest create` writes a Docker manifest list (not an OCI index), as the validator expects.
+
 ## Exposed Ports
 
 - 22/tcp (SSH)

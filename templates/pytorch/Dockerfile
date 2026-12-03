@@ -66,11 +66,18 @@ RUN apt-get update --yes && \
 
 # gocryptfs powers lium encrypted local volumes
 ARG GOCRYPTFS_VERSION=2.6.1
-# sha256 of gocryptfs_v2.6.1_linux-static_amd64.tar.gz
+# sha256 of gocryptfs_v2.6.1_linux-static_<arch>.tar.gz, one per platform
 # https://github.com/rfjakob/gocryptfs/releases/tag/v2.6.1
-ARG GOCRYPTFS_SHA256=49b8c0eb0f6373b6ac99c394a52909d8478e74c08d0961527c1162967cc28c44
-RUN curl -fsSL \
-        "https://github.com/rfjakob/gocryptfs/releases/download/v${GOCRYPTFS_VERSION}/gocryptfs_v${GOCRYPTFS_VERSION}_linux-static_amd64.tar.gz" \
+ARG GOCRYPTFS_SHA256_AMD64=49b8c0eb0f6373b6ac99c394a52909d8478e74c08d0961527c1162967cc28c44
+ARG GOCRYPTFS_SHA256_ARM64=64576d550ab8af3f1dc729e93779540c5ecc00967d0185aae51a29a3755d86d0
+ARG TARGETARCH
+RUN case "${TARGETARCH}" in \
+        amd64) GOCRYPTFS_SHA256="${GOCRYPTFS_SHA256_AMD64}" ;; \
+        arm64) GOCRYPTFS_SHA256="${GOCRYPTFS_SHA256_ARM64}" ;; \
+        *) echo "no gocryptfs checksum for TARGETARCH=${TARGETARCH}" >&2; exit 1 ;; \
+    esac && \
+    curl -fsSL \
+        "https://github.com/rfjakob/gocryptfs/releases/download/v${GOCRYPTFS_VERSION}/gocryptfs_v${GOCRYPTFS_VERSION}_linux-static_${TARGETARCH}.tar.gz" \
         -o /tmp/gocryptfs.tgz && \
     echo "${GOCRYPTFS_SHA256}  /tmp/gocryptfs.tgz" | sha256sum -c - && \
     tar -xzf /tmp/gocryptfs.tgz -C /usr/local/bin gocryptfs && \

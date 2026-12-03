@@ -87,7 +87,7 @@ def main():
     report["nvcc"] = run([nvcc, "--version"]).splitlines()[-2:] if nvcc else None
     report["tools"] = {t: bool(shutil.which(t)) for t in ("ffmpeg", "tesseract", "rsync", "uv", "git-lfs", "docker")}
     report["ffmpeg_nvenc"] = "h264_nvenc" in run(["ffmpeg", "-hide_banner", "-encoders"]) if report["tools"]["ffmpeg"] else False
-    report["optix"] = bool(glob.glob("/usr/lib/x86_64-linux-gnu/libnvoptix.so*"))
+    report["optix"] = bool(glob.glob("/usr/lib/*-linux-gnu/libnvoptix.so*"))
     report["fast_path"] = {
         "/workspace": run(["df", "--output=fstype", "/workspace"]).splitlines()[-1:] or [""],
         "/root": run(["df", "--output=fstype", "/root"]).splitlines()[-1:] or [""],
