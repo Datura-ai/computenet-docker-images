@@ -67,10 +67,10 @@ apt-get clean
 rm -rf /var/lib/apt/lists/*
 
 # ---------------------------------------------------------------------------- #
-# 2. pip: build helpers and the HF CLI, then pin torch so a later                #
-#    `pip install <package>` cannot silently replace the image's torch with a    #
-#    wheel built for another CUDA (B-29). Override for one command with          #
-#    `PIP_CONSTRAINT=/dev/null pip install ...`.                                 #
+# 2. pip: build helpers and the HF CLI, then keep torch on the image's CUDA so a  #
+#    later `pip install <package>` cannot silently replace it with a wheel built #
+#    for another CUDA (B-29). A range, not one version: vLLM may need a newer     #
+#    torch. Bypass: `PIP_CONSTRAINT=/dev/null pip install ...`.                  #
 # ---------------------------------------------------------------------------- #
 pip install --no-cache-dir --break-system-packages \
     uv \
@@ -84,14 +84,43 @@ TORCH_CUDA="$(python -c 'import torch; print(torch.version.cuda or "")')"
 # there is none inside a build.
 TORCH_ARCHES="$(python -c 'import torch; print(torch._C._cuda_getArchFlags() or "")')"
 
-install -d -m 0755 /etc/pip
+# torch 2.12.0+cu130 comes from the index .../whl/cu130
+TORCH_INDEX_URL="https://download.pytorch.org/whl/${TORCH_VERSION##*+}"
+
+print_range_up_to_newest_index_build() {
+    # $1 = package, $2 = version in the image; prints e.g. torch>=2.12.0,<=2.14.1
+    local newest
+    newest="$(pip index versions "$1" --index-url "${TORCH_INDEX_URL}" | sed -nE "1s/^$1 \((.+)\)$/\1/p")"
+    # set -e does not reach into the $(...) this runs in
+    [[ -n "${newest}" ]] || exit 1
+    echo "$1>=${2%%+*},<=${newest%%+*}"
+}
+
+TORCH_RANGES=("$(print_range_up_to_newest_index_build torch "${TORCH_VERSION}")")
+if [[ -n "${TORCHVISION_VERSION}" ]]; then
+    TORCH_RANGES+=("$(print_range_up_to_newest_index_build torchvision "${TORCHVISION_VERSION}")")
+fi
+
+install -d -m 0755 /etc/pip /etc/uv
 {
-    echo "# Pins torch to the build shipped in this image (CUDA ${TORCH_CUDA})."
+    echo "# Keeps torch on this image's CUDA (${TORCH_CUDA}): inside these ranges ${TORCH_INDEX_URL} outranks PyPI."
     echo "# Loaded through /etc/pip.conf; bypass once with PIP_CONSTRAINT=/dev/null pip install ..."
-    echo "torch==${TORCH_VERSION}"
-    if [[ -n "${TORCHVISION_VERSION}" ]]; then echo "torchvision==${TORCHVISION_VERSION}"; fi
+    printf '%s\n' "${TORCH_RANGES[@]}"
 } > /etc/pip/constraints.txt
 install -m 0644 "${HERE}/pip.conf" /etc/pip.conf
+echo "extra-index-url = ${TORCH_INDEX_URL}" >> /etc/pip.conf
+
+# uv never reads pip.conf
+{
+    echo "# The same rules as /etc/pip.conf; bypass once with uv pip install --no-config ..."
+    echo "constraint-dependencies = ["
+    printf '    "%s",\n' "${TORCH_RANGES[@]}"
+    echo "]"
+    echo "[pip]"
+    echo "extra-index-url = [\"${TORCH_INDEX_URL}\"]"
+    echo "# by default uv takes a package only from the first index that has it"
+    echo "index-strategy = \"unsafe-best-match\""
+} > /etc/uv/uv.toml
 
 # ---------------------------------------------------------------------------- #
 # 3. Environment for every kind of session. Docker ENV only reaches processes   #
