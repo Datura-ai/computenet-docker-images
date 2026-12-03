@@ -29,7 +29,13 @@ apt-get install --yes --no-install-recommends \
 
 if [[ -n "${CUDA_PKG_VERSION}" ]]; then
     . /etc/os-release
-    KEYRING_URL="https://developer.download.nvidia.com/compute/cuda/repos/ubuntu${VERSION_ID//./}/x86_64/cuda-keyring_1.1-1_all.deb"
+    # NVIDIA's repo directory per architecture: x86_64, and sbsa for arm64 servers (GB10 / Grace)
+    case "$(dpkg --print-architecture)" in
+        amd64) CUDA_REPO_ARCH=x86_64 ;;
+        arm64) CUDA_REPO_ARCH=sbsa ;;
+        *) echo "no CUDA repository for $(dpkg --print-architecture)" >&2; exit 1 ;;
+    esac
+    KEYRING_URL="https://developer.download.nvidia.com/compute/cuda/repos/ubuntu${VERSION_ID//./}/${CUDA_REPO_ARCH}/cuda-keyring_1.1-1_all.deb"
     curl -fsSL "${KEYRING_URL}" -o /tmp/cuda-keyring.deb
     dpkg -i /tmp/cuda-keyring.deb
     rm -f /tmp/cuda-keyring.deb
