@@ -53,7 +53,9 @@ RUN chmod +x /nvidia-setup.sh
 # validator's `service ssh start` chain) runs. ENTRYPOINT was chosen because lium's
 # validator overrides CMD, so any setup we put in CMD would be silently dropped.
 # A failed load is best-effort: the validator probe just falls back to a registry pull.
-COPY hello-world.tar /opt/probe/hello-world.tar
+# One tarball per platform (hello-world-<arch>.tar): an amd64 hello-world loads on arm64 but cannot run there.
+ARG TARGETARCH
+COPY hello-world-${TARGETARCH}.tar /opt/probe/hello-world.tar
 COPY load-probe.sh load-probe-entrypoint.sh select-iptables-backend.sh /usr/local/bin/
 RUN chmod +x /usr/local/bin/load-probe.sh /usr/local/bin/load-probe-entrypoint.sh /usr/local/bin/select-iptables-backend.sh
 ENTRYPOINT ["/usr/local/bin/load-probe-entrypoint.sh"]
