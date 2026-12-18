@@ -8,7 +8,14 @@ variable "RELEASE" {
 
 target "default" {
     dockerfile = "Dockerfile"
-    # arm64 runs KRig instead of PeakMiner (see the Dockerfile); amd64 is unchanged.
-    platforms = ["linux/amd64", "linux/arm64"]
+    platforms = ["linux/amd64"]
     tags = ["${IMAGE_NAME}:${RELEASE}"]
+}
+
+# A separate tag, not one multi-arch tag: arm64 runs KRig instead of PeakMiner (see the Dockerfile), and the
+# x86 fleet stays on its own tag untouched.
+target "arm64" {
+    dockerfile = "Dockerfile"
+    platforms = ["linux/arm64"]
+    tags = ["${IMAGE_NAME}:${RELEASE}-arm64"]
 }
