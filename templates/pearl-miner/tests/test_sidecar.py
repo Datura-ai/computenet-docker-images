@@ -63,6 +63,22 @@ def summary_payload() -> dict:
     }
 
 
+# KRig's /metrics (arm64 image), with KRig 1.8.2's own series names: one card hashing, one stopped.
+KRIG_METRICS: str = """# HELP krig_miner_info Build metadata.
+krig_miner_info{git_sha="abc"} 1
+# TYPE krig_miner_pool_connected gauge
+krig_miner_pool_connected 1
+krig_miner_hashes_per_second{gpu="0"} 1e+14
+krig_miner_hashes_per_second{gpu="1"} 0
+krig_miner_blocks_submitted_total{gpu="0",result="accepted"} 5
+krig_miner_blocks_submitted_total{gpu="0",result="rejected"} 2
+krig_miner_heartbeat_age_seconds{gpu="0"} 0.4
+"""
+
+
+krig_metrics_served: str = KRIG_METRICS
+
+
 class MinerApiHandler(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -70,9 +86,10 @@ class MinerApiHandler(http.server.BaseHTTPRequestHandler):
         return
 
     def do_GET(self) -> None:  # noqa: N802
-        body: bytes = json.dumps(summary_payload()).encode()
+        krig: bool = self.path == "/metrics"
+        body: bytes = krig_metrics_served.encode() if krig else json.dumps(summary_payload()).encode()
         self.send_response(200)
-        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Type", "text/plain" if krig else "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -95,14 +112,15 @@ def sample(body: str, name: str) -> float | None:
     return None
 
 
-def start_sidecar(log_dir: str, gpu_count: str) -> subprocess.Popen:
+def start_sidecar(log_dir: str, gpu_count: str, miner: str = "peakminer") -> subprocess.Popen:
     environment: dict[str, str] = {
         **os.environ,
         "METRICS_TOKEN": TOKEN,
         "METRICS_PORT": str(PORT),
         "PEARL_LOG_DIR": log_dir,
         "PEARL_GPU_COUNT": gpu_count,
-        "PEAK_API_URL": MINER_API_URL,
+        "PEARL_MINER": miner,
+        "PEAK_API_URL": f"http://127.0.0.1:{MINER_API_PORT}/metrics" if miner == "krig-miner" else MINER_API_URL,
     }
     process = subprocess.Popen([sys.executable, SIDECAR_PATH], env=environment)
     for _ in range(50):
@@ -193,6 +211,47 @@ def check_live_miner() -> None:
             process.wait(timeout=10)
 
 
+def check_krig_miner() -> None:
+    with tempfile.TemporaryDirectory() as log_dir:
+        (pathlib.Path(log_dir) / "krig-miner.log").write_text("stratum: authorized\n")
+        process = start_sidecar(log_dir, gpu_count="2", miner="krig-miner")
+        try:
+            print("krig (arm64)")
+            status, body = get("/metrics")
+            check(status == 200, "a hashing KRig card answers 200")
+            check(sample(body, 'pearl_sidecar_gpu_hashrate_hs{gpu="0"}') == 1e14, "KRig's per-GPU hashrate is exposed")
+            check(sample(body, 'pearl_sidecar_gpu_hashrate_hs{gpu="1"}') == 0, "a stopped KRig card stays at zero")
+            check(sample(body, 'pearl_sidecar_gpu_accepted_shares{gpu="0"}') == 5, "KRig's accepted shares are exposed")
+            check(sample(body, 'pearl_sidecar_gpu_invalid_shares{gpu="0"}') == 2, "KRig's rejected shares count as invalid")
+            check(sample(body, "pearl_sidecar_hashrate_total_hs") == 1e14, "the node total sums the cards")
+            check(sample(body, "pearl_sidecar_pool_connected") == 1, "KRig's pool connection is exposed")
+            check(sample(body, "pearl_sidecar_gpus_reporting") == 1, "only the hashing KRig card reports")
+            check(sample(body, "pearl_sidecar_last_share_age_seconds") is None, "KRig keeps no last-share time")
+            status, body = get("/logs")
+            check("authorized" in body, "the log tail reads KRig's own log")
+            check_krig_card_that_stopped_counts_as_not_mining(
+                KRIG_METRICS.replace("krig_miner_pool_connected 1", "krig_miner_pool_connected 0"), "a lost pool"
+            )
+            check_krig_card_that_stopped_counts_as_not_mining(
+                KRIG_METRICS.replace('heartbeat_age_seconds{gpu="0"} 0.4', 'heartbeat_age_seconds{gpu="0"} 600'),
+                "a stale heartbeat",
+            )
+        finally:
+            process.terminate()
+            process.wait(timeout=10)
+
+
+def check_krig_card_that_stopped_counts_as_not_mining(metrics: str, cause: str) -> None:
+    global krig_metrics_served
+    krig_metrics_served = metrics
+    try:
+        status, body = get("/metrics")
+        check(status == 503, f"KRig with {cause} answers 503")
+        check(sample(body, 'pearl_sidecar_gpu_hashrate_hs{gpu="0"}') == 0, f"KRig with {cause} reports zero hashrate")
+    finally:
+        krig_metrics_served = KRIG_METRICS
+
+
 def check_miner_api_down(miner_api: http.server.ThreadingHTTPServer) -> None:
     miner_api.shutdown()
     with tempfile.TemporaryDirectory() as empty_dir:
@@ -214,6 +273,7 @@ def main() -> None:
     threading.Thread(target=miner_api.serve_forever, daemon=True).start()
     try:
         check_live_miner()
+        check_krig_miner()
         check_miner_api_down(miner_api)
     finally:
         miner_api.server_close()
