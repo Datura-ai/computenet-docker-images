@@ -59,14 +59,14 @@ KRIG_DIR="${KRIG_DIR:-/opt/krig}"
 if [[ -x "${KRIG_DIR}/krig-miner" ]]; then
     export PEARL_MINER=krig-miner
     # shortcut: the TLS port is Kryptex's, so a non-Kryptex PEARL_POOL_HOST needs its own port here.
-    miner_cmd=(env "LD_LIBRARY_PATH=${KRIG_DIR}" "${KRIG_DIR}/krig-miner" --no-tui --api-port 4068
+    miner_cmd=(env "LD_LIBRARY_PATH=${KRIG_DIR}" "${KRIG_DIR}/krig-miner" --no-tui --api-port 4068 --coin pearl
         --url "stratum+ssl://${PEARL_POOL_HOST}:8048")
     failover_scheme="stratum+tcp://"
     user_separator="/"
     log_args=()
 else
     export PEARL_MINER=peakminer
-    miner_cmd=(peakminer --url "${PEARL_POOL_HOST}:${PEARL_POOL_PORT}")
+    miner_cmd=(peakminer --coin pearl --url "${PEARL_POOL_HOST}:${PEARL_POOL_PORT}")
     failover_scheme=""
     user_separator="."
     log_args=(--log-append)
@@ -117,7 +117,6 @@ supervise_miner() {
     while true; do
         set +e
         "${miner_cmd[@]}" \
-            --coin pearl \
             --user "${PEARL_POOL_WALLET}${user_separator}${WORKER}" \
             --log-file "${LOG_DIR}/${PEARL_MINER}.log" ${log_args[@]+"${log_args[@]}"}
         exit_code=$?

@@ -144,7 +144,7 @@ test_amd64_runs_peakminer_with_its_plain_pool_and_dot_worker() {
     make_stubs "${stub_dir}" 3 0
     PEARL_POOL_FAILOVER=de.pearl.herominers.com:1200 run_entrypoint "${stub_dir}" 0 > /dev/null
 
-    check "$([[ "$(cat "${stub_dir}/args")" == "--url prl.kryptex.network:7048 --url de.pearl.herominers.com:1200 --coin pearl --user prl1test.test-worker --log-file ${stub_dir}/logs/peakminer.log --log-append" ]] && echo pass)" "PeakMiner keeps its exact command line (got: $(cat "${stub_dir}/args"))"
+    check "$([[ "$(cat "${stub_dir}/args")" == "--coin pearl --url prl.kryptex.network:7048 --url de.pearl.herominers.com:1200 --user prl1test.test-worker --log-file ${stub_dir}/logs/peakminer.log --log-append" ]] && echo pass)" "PeakMiner keeps its exact command line (got: $(cat "${stub_dir}/args"))"
     rm -rf "${stub_dir}"
 }
 
@@ -157,7 +157,7 @@ test_arm64_runs_krig_over_tls_with_slash_worker() {
     mv "${stub_dir}/peakminer" "${stub_dir}/krig/krig-miner"
     PEARL_POOL_FAILOVER=de.pearl.herominers.com:1200 KRIG_DIR="${stub_dir}/krig" run_entrypoint "${stub_dir}" 0 > /dev/null
 
-    check "$([[ "$(cat "${stub_dir}/args")" == "--no-tui --api-port 4068 --url stratum+ssl://prl.kryptex.network:8048 --url stratum+tcp://de.pearl.herominers.com:1200 --coin pearl --user prl1test/test-worker --log-file ${stub_dir}/logs/krig-miner.log" ]] && echo pass)" "KRig gets Kryptex over TLS, plain failovers and WALLET/WORKER (got: $(cat "${stub_dir}/args"))"
+    check "$([[ "$(cat "${stub_dir}/args")" == "--no-tui --api-port 4068 --coin pearl --url stratum+ssl://prl.kryptex.network:8048 --url stratum+tcp://de.pearl.herominers.com:1200 --user prl1test/test-worker --log-file ${stub_dir}/logs/krig-miner.log" ]] && echo pass)" "KRig gets Kryptex over TLS, plain failovers and WALLET/WORKER (got: $(cat "${stub_dir}/args"))"
     check "$(grep -q "krig-miner exited" "${stub_dir}/out" && echo pass)" "the log names the miner that ran"
     rm -rf "${stub_dir}"
 }
