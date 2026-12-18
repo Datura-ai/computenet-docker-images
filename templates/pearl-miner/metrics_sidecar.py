@@ -104,11 +104,16 @@ def read_tail(path: str, max_bytes: int) -> str:
         return ""
 
 
+# KRig keeps a card's last hashrate gauge after the card stops: a card whose heartbeat is older counts as not mining.
+KRIG_STALE_HEARTBEAT_SECONDS: float = 60.0
+
+
 def parse_krig_metrics(text: str) -> MinerSummary:
     """KRig's /metrics as the same summary PeakMiner's JSON gives. Series names are KRig 1.8.2's own
     (krig_miner_hashes_per_second{gpu=}, krig_miner_blocks_submitted_total{gpu=,result=}); KRig keeps no
     last-share time, so that series stays absent."""
     hashrate: dict[int, float] = {}
+    heartbeat_age_seconds: dict[int, float] = {}
     shares: dict[tuple[int, str], int] = {}
     pool_connected = False
     for line in text.splitlines():
@@ -121,13 +126,20 @@ def parse_krig_metrics(text: str) -> MinerSummary:
             pool_connected = float(value) == 1
         elif name == "krig_miner_hashes_per_second" and labels.get("gpu", "").isdigit():
             hashrate[int(labels["gpu"])] = float(value)
+        elif name == "krig_miner_heartbeat_age_seconds" and labels.get("gpu", "").isdigit():
+            heartbeat_age_seconds[int(labels["gpu"])] = float(value)
         elif name == "krig_miner_blocks_submitted_total" and labels.get("gpu", "").isdigit():
             key = (int(labels["gpu"]), labels.get("result", ""))
             shares[key] = shares.get(key, 0) + int(float(value))
     gpus: list[GpuSample] = [
         GpuSample(
             index=index,
-            hashrate_hs=hashrate.get(index, 0.0),
+            # without a pool, or with a stale heartbeat, the gauge is the last value and not live work
+            hashrate_hs=(
+                hashrate.get(index, 0.0)
+                if pool_connected and heartbeat_age_seconds.get(index, 0.0) <= KRIG_STALE_HEARTBEAT_SECONDS
+                else 0.0
+            ),
             accepted_shares=shares.get((index, "accepted"), 0),
             invalid_shares=shares.get((index, "rejected"), 0),
         )

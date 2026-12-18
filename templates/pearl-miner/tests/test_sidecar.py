@@ -76,6 +76,9 @@ krig_miner_heartbeat_age_seconds{gpu="0"} 0.4
 """
 
 
+krig_metrics_served: str = KRIG_METRICS
+
+
 class MinerApiHandler(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -84,7 +87,7 @@ class MinerApiHandler(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:  # noqa: N802
         krig: bool = self.path == "/metrics"
-        body: bytes = KRIG_METRICS.encode() if krig else json.dumps(summary_payload()).encode()
+        body: bytes = krig_metrics_served.encode() if krig else json.dumps(summary_payload()).encode()
         self.send_response(200)
         self.send_header("Content-Type", "text/plain" if krig else "application/json")
         self.send_header("Content-Length", str(len(body)))
@@ -226,9 +229,27 @@ def check_krig_miner() -> None:
             check(sample(body, "pearl_sidecar_last_share_age_seconds") is None, "KRig keeps no last-share time")
             status, body = get("/logs")
             check("authorized" in body, "the log tail reads KRig's own log")
+            check_krig_card_that_stopped_counts_as_not_mining(
+                KRIG_METRICS.replace("krig_miner_pool_connected 1", "krig_miner_pool_connected 0"), "a lost pool"
+            )
+            check_krig_card_that_stopped_counts_as_not_mining(
+                KRIG_METRICS.replace('heartbeat_age_seconds{gpu="0"} 0.4', 'heartbeat_age_seconds{gpu="0"} 600'),
+                "a stale heartbeat",
+            )
         finally:
             process.terminate()
             process.wait(timeout=10)
+
+
+def check_krig_card_that_stopped_counts_as_not_mining(metrics: str, cause: str) -> None:
+    global krig_metrics_served
+    krig_metrics_served = metrics
+    try:
+        status, body = get("/metrics")
+        check(status == 503, f"KRig with {cause} answers 503")
+        check(sample(body, 'pearl_sidecar_gpu_hashrate_hs{gpu="0"}') == 0, f"KRig with {cause} reports zero hashrate")
+    finally:
+        krig_metrics_served = KRIG_METRICS
 
 
 def check_miner_api_down(miner_api: http.server.ThreadingHTTPServer) -> None:
