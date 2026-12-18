@@ -3,11 +3,12 @@ variable "IMAGE_NAME" {
 }
 
 variable "RELEASE" {
-    default = "0.5.0"
+    default = "0.6.0"
 }
 
 target "default" {
     dockerfile = "Dockerfile"
-    platforms = ["linux/amd64"]
+    # arm64 runs KRig instead of PeakMiner (see the Dockerfile); amd64 is unchanged.
+    platforms = ["linux/amd64", "linux/arm64"]
     tags = ["${IMAGE_NAME}:${RELEASE}"]
 }

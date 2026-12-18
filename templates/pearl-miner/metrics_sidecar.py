@@ -27,6 +27,7 @@ import hmac
 import http.server
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -38,9 +39,13 @@ from dataclasses import dataclass
 PORT: int = int(os.environ.get("METRICS_PORT", "9101"))
 TOKEN: str = os.environ.get("METRICS_TOKEN", "")
 LOG_DIR: str = os.environ.get("PEARL_LOG_DIR", "/var/log/pearl")
-MINER_LOG_NAME: str = "peakminer.log"
-# PeakMiner's stats API. Its default binding is the container's own loopback and it is left there.
-MINER_API_URL: str = os.environ.get("PEAK_API_URL", "http://127.0.0.1:4068/summary")
+# The entrypoint exports which miner it launched: PeakMiner on amd64, KRig on arm64 (no PeakMiner build there).
+MINER: str = os.environ.get("PEARL_MINER", "peakminer")
+MINER_LOG_NAME: str = f"{MINER}.log"
+# The miner's stats API, on the container's own loopback: PeakMiner's JSON summary, or KRig's Prometheus text.
+MINER_API_URL: str = os.environ.get(
+    "PEAK_API_URL", "http://127.0.0.1:4068/metrics" if MINER == "krig-miner" else "http://127.0.0.1:4068/summary"
+)
 MINER_API_TIMEOUT_SECONDS: float = 3.0
 # How many GPUs the entrypoint counted at launch. Kept as its own series rather than inferred from
 # what the miner reports: "2 of 8 GPUs reporting" is the alert, while a bare count of 2 reads as a
@@ -99,11 +104,53 @@ def read_tail(path: str, max_bytes: int) -> str:
         return ""
 
 
+def parse_krig_metrics(text: str) -> MinerSummary:
+    """KRig's /metrics as the same summary PeakMiner's JSON gives. Series names are KRig 1.8.2's own
+    (krig_miner_hashes_per_second{gpu=}, krig_miner_blocks_submitted_total{gpu=,result=}); KRig keeps no
+    last-share time, so that series stays absent."""
+    hashrate: dict[int, float] = {}
+    shares: dict[tuple[int, str], int] = {}
+    pool_connected = False
+    for line in text.splitlines():
+        match = re.fullmatch(r"(krig_miner_[a-z_]+)(?:\{(.*)\})?\s+(\S+)", line.strip())
+        if match is None:
+            continue
+        name, label_text, value = match.groups()
+        labels: dict[str, str] = dict(re.findall(r'(\w+)="([^"]*)"', label_text or ""))
+        if name == "krig_miner_pool_connected":
+            pool_connected = float(value) == 1
+        elif name == "krig_miner_hashes_per_second" and labels.get("gpu", "").isdigit():
+            hashrate[int(labels["gpu"])] = float(value)
+        elif name == "krig_miner_blocks_submitted_total" and labels.get("gpu", "").isdigit():
+            key = (int(labels["gpu"]), labels.get("result", ""))
+            shares[key] = shares.get(key, 0) + int(float(value))
+    gpus: list[GpuSample] = [
+        GpuSample(
+            index=index,
+            hashrate_hs=hashrate.get(index, 0.0),
+            accepted_shares=shares.get((index, "accepted"), 0),
+            invalid_shares=shares.get((index, "rejected"), 0),
+        )
+        for index in sorted(hashrate.keys() | {index for index, _ in shares})
+    ]
+    return MinerSummary(
+        pool_connected=pool_connected,
+        hashrate_hs=sum(gpu.hashrate_hs for gpu in gpus),
+        accepted_shares=sum(gpu.accepted_shares for gpu in gpus),
+        invalid_shares=sum(gpu.invalid_shares for gpu in gpus),
+        last_share_at=None,
+        gpus=gpus,
+    )
+
+
 def fetch_summary() -> MinerSummary | None:
     """The miner's stats, or None while it is starting up, wedged, or already gone."""
     try:
         with urllib.request.urlopen(MINER_API_URL, timeout=MINER_API_TIMEOUT_SECONDS) as response:
-            payload = json.loads(response.read())
+            body: bytes = response.read()
+        if MINER == "krig-miner":
+            return parse_krig_metrics(body.decode("utf-8", "replace"))
+        payload = json.loads(body)
     except (OSError, urllib.error.HTTPError, ValueError) as error:
         _log(f"cannot read {MINER_API_URL}: {error!r}")
         return None

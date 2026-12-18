@@ -29,6 +29,7 @@ make_stubs() {
 #!/usr/bin/env bash
 echo launched >> "${stub_dir}/launches"
 echo miner >> "${stub_dir}/events"
+echo "\$*" >> "${stub_dir}/args"
 sleep ${run_seconds}
 exit ${miner_exit_code}
 STUB
@@ -58,6 +59,7 @@ run_entrypoint() {
     PEARL_MINER_RESTART_WINDOW_SECONDS=600 \
     PEARL_MINER_AUTO_UPDATE=0 \
     PEARL_MINER_DIR="${stub_dir}/install" \
+    KRIG_DIR="${KRIG_DIR:-${stub_dir}/no-krig}" \
         bash "${ENTRYPOINT}" > "${stub_dir}/out" 2>&1
     echo $?
 }
@@ -135,6 +137,33 @@ test_a_failed_sshd_never_stops_the_miner() {
     rm -rf "${stub_dir}"
 }
 
+test_amd64_runs_peakminer_with_its_plain_pool_and_dot_worker() {
+    echo "amd64 command line"
+    local stub_dir
+    stub_dir="$(mktemp -d)"
+    make_stubs "${stub_dir}" 3 0
+    PEARL_POOL_FAILOVER=de.pearl.herominers.com:1200 run_entrypoint "${stub_dir}" 0 > /dev/null
+
+    check "$([[ "$(cat "${stub_dir}/args")" == "--url prl.kryptex.network:7048 --url de.pearl.herominers.com:1200 --coin pearl --user prl1test.test-worker --log-file ${stub_dir}/logs/peakminer.log --log-append" ]] && echo pass)" "PeakMiner keeps its exact command line (got: $(cat "${stub_dir}/args"))"
+    rm -rf "${stub_dir}"
+}
+
+test_arm64_runs_krig_over_tls_with_slash_worker() {
+    echo "arm64 command line"
+    local stub_dir
+    stub_dir="$(mktemp -d)"
+    make_stubs "${stub_dir}" 3 0
+    mkdir -p "${stub_dir}/krig"
+    mv "${stub_dir}/peakminer" "${stub_dir}/krig/krig-miner"
+    PEARL_POOL_FAILOVER=de.pearl.herominers.com:1200 KRIG_DIR="${stub_dir}/krig" run_entrypoint "${stub_dir}" 0 > /dev/null
+
+    check "$([[ "$(cat "${stub_dir}/args")" == "--no-tui --api-port 4068 --url stratum+ssl://prl.kryptex.network:8048 --url stratum+tcp://de.pearl.herominers.com:1200 --coin pearl --user prl1test/test-worker --log-file ${stub_dir}/logs/krig-miner.log" ]] && echo pass)" "KRig gets Kryptex over TLS, plain failovers and WALLET/WORKER (got: $(cat "${stub_dir}/args"))"
+    check "$(grep -q "krig-miner exited" "${stub_dir}/out" && echo pass)" "the log names the miner that ran"
+    rm -rf "${stub_dir}"
+}
+
+test_amd64_runs_peakminer_with_its_plain_pool_and_dot_worker
+test_arm64_runs_krig_over_tls_with_slash_worker
 test_sshd_starts_under_the_lock_before_the_miner
 test_a_failed_sshd_never_stops_the_miner
 test_crash_loop_gives_up_non_zero
