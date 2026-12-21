@@ -7,7 +7,7 @@ import json, os, glob
 m = json.load(open("/etc/lium-image.json"))
 print(f"image  : {m.get('tag') or 'lium1'}  |  torch {m.get('torch')} (CUDA {m.get('torch_cuda')})  |  nvcc {m.get('nvcc') or '-'}")
 print(f"kernels: {' '.join(m.get('torch_arch_list', []))}  (sm_90 Hopper, sm_100 B200/B300, sm_120 RTX 5090 / RTX PRO 6000)")
-optix = bool(glob.glob("/usr/lib/x86_64-linux-gnu/libnvoptix.so*"))
+optix = bool(glob.glob("/usr/lib/*-linux-gnu/libnvoptix.so*"))
 print(f"optix  : {'available' if optix else 'not provided by this host driver - Blender: use --cycles-device CUDA'}")
 PY
 )"

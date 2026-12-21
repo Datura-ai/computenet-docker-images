@@ -200,6 +200,30 @@ target "2120-py312-cuda1302-devel-ubuntu2404-dind-lium1" {
     }
 }
 
+# -lium4 of the image above (-lium2 and -lium3 are taken, amd64 only) = -lium3's amd64 image, unchanged, plus
+# this arm64 build (GB10 / Grace hosts). Only the arm64 half is built: it is pushed as
+# -lium4-arm64, then the -lium4 list is made from the two digests (README "arm64: -lium4"), so amd64 nodes pull no layers.
+target "_lium-base-2120-cu130-arm64" {
+    inherits = ["_lium-base-2120-cu130"]
+    platforms = ["linux/arm64"]
+    args = {
+        BASE_IMAGE = "daturaai/dind:0.0.4"  # the first daturaai/dind with an arm64 image
+    }
+}
+
+target "2120-py312-cuda1302-devel-ubuntu2404-dind-lium4-arm64" {
+    dockerfile = "Dockerfile.lium"
+    platforms = ["linux/arm64"]
+    tags = ["${PUBLISHER}/pytorch:2.12.0-py3.12-cuda13.0.2-devel-ubuntu24.04-dind-lium4-arm64"]
+    contexts = {
+        base = "target:_lium-base-2120-cu130-arm64"
+    }
+    args = {
+        CUDA_TOOLKIT_VERSION = "13-0"
+        LIUM_IMAGE_TAG = "2.12.0-py3.12-cuda13.0.2-devel-ubuntu24.04-dind-lium4"
+    }
+}
+
 target "_lium-base-2110-cu128" {
     dockerfile = "Dockerfile"
     contexts = {
