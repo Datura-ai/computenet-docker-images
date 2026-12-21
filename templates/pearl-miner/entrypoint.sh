@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Launch PeakMiner across every visible GPU.
+# Launch the Pearl miner across every visible GPU: PeakMiner on amd64, KRig on arm64.
 #
 # Env contract (pool-independent, injected by the Lium backend at filler launch):
 #   PEARL_POOL_HOST      pool hostname (default prl.kryptex.network)
@@ -52,21 +52,42 @@ if [[ "${GPU_COUNT}" -eq 0 ]]; then
     exit 1
 fi
 
-# One --url per pool, primary first: PeakMiner moves to the next one on its own when a pool stops
+# The arm64 image carries KRig instead of PeakMiner (Dockerfile), so the binary present picks the miner.
+# KRig reaches Kryptex only over TLS (Kryptex's 8048, not the plain 7048 PeakMiner uses) and takes
+# WALLET/WORKER; the failover pools speak plain stratum. --no-tui: it would otherwise draw a terminal UI.
+KRIG_DIR="${KRIG_DIR:-/opt/krig}"
+if [[ -x "${KRIG_DIR}/krig-miner" ]]; then
+    export PEARL_MINER=krig-miner
+    # shortcut: the TLS port is Kryptex's, so a non-Kryptex PEARL_POOL_HOST needs its own port here.
+    miner_cmd=(env "LD_LIBRARY_PATH=${KRIG_DIR}" "${KRIG_DIR}/krig-miner" --no-tui --api-port 4068 --coin pearl
+        --url "stratum+ssl://${PEARL_POOL_HOST}:8048")
+    failover_scheme="stratum+tcp://"
+    user_separator="/"
+    log_args=()
+else
+    export PEARL_MINER=peakminer
+    miner_cmd=(peakminer --coin pearl --url "${PEARL_POOL_HOST}:${PEARL_POOL_PORT}")
+    failover_scheme=""
+    user_separator="."
+    log_args=(--log-append)
+fi
+
+# One --url per pool, primary first: the miner moves to the next one on its own when a pool stops
 # answering. The failover list is what keeps a dead pool from idling the whole fleet again.
-pool_args=(--url "${PEARL_POOL_HOST}:${PEARL_POOL_PORT}")
 if [[ -n "${PEARL_POOL_FAILOVER:-}" ]]; then
     IFS=',' read -ra failover_pools <<< "${PEARL_POOL_FAILOVER}"
     for pool in "${failover_pools[@]}"; do
         pool="${pool//[[:space:]]/}"
-        [[ -n "${pool}" ]] && pool_args+=(--url "${pool}")
+        [[ -n "${pool}" ]] && miner_cmd+=(--url "${failover_scheme}${pool}")
     done
 fi
 
 # Take a newer miner build when the pinned major has one. The updater never fails the container: on
 # any problem it installs nothing and the baked-in binary, still on PATH behind the install dir,
-# runs instead.
-"$(dirname "${BASH_SOURCE[0]}")/update_miner.sh" || true
+# runs instead. It knows PeakMiner's releases only.
+if [[ "${PEARL_MINER}" == "peakminer" ]]; then
+    "$(dirname "${BASH_SOURCE[0]}")/update_miner.sh" || true
+fi
 export PATH="${PEARL_MINER_DIR:-/var/lib/pearl/bin}:${PATH}"
 
 LOG_DIR="${PEARL_LOG_DIR:-/var/log/pearl}"
@@ -95,10 +116,9 @@ supervise_miner() {
     local exit_code=0 now=0 window_started_at=0 restarts=0
     while true; do
         set +e
-        peakminer \
-            --coin pearl "${pool_args[@]}" \
-            --user "${PEARL_POOL_WALLET}.${WORKER}" \
-            --log-file "${LOG_DIR}/peakminer.log" --log-append
+        "${miner_cmd[@]}" \
+            --user "${PEARL_POOL_WALLET}${user_separator}${WORKER}" \
+            --log-file "${LOG_DIR}/${PEARL_MINER}.log" ${log_args[@]+"${log_args[@]}"}
         exit_code=$?
         set -e
 
@@ -113,12 +133,12 @@ supervise_miner() {
         restarts=$(( restarts + 1 ))
 
         if (( restarts > MAX_RESTARTS )); then
-            echo "peakminer exited with code ${exit_code}; ${restarts} restarts in ${RESTART_WINDOW_SECONDS}s — giving up" >&2
+            echo "${PEARL_MINER} exited with code ${exit_code}; ${restarts} restarts in ${RESTART_WINDOW_SECONDS}s — giving up" >&2
             # Non-zero even when the miner exited 0: a perpetual miner that stops is a failure, and a
             # zero here would read to the platform as a filler that finished its work.
             return "$(( exit_code == 0 ? 1 : exit_code ))"
         fi
-        echo "peakminer exited with code ${exit_code}, restarting in ${RESTART_DELAY_SECONDS}s" >&2
+        echo "${PEARL_MINER} exited with code ${exit_code}, restarting in ${RESTART_DELAY_SECONDS}s" >&2
         sleep "${RESTART_DELAY_SECONDS}"
     done
 }
@@ -145,5 +165,5 @@ fi
 # a bare `wait -n` would return the moment anything else finished.
 exit_code=0
 wait "${miner_pid}" || exit_code=$?
-echo "peakminer supervisor gave up (code ${exit_code}), shutting down" >&2
+echo "${PEARL_MINER} supervisor gave up (code ${exit_code}), shutting down" >&2
 exit "$(( exit_code == 0 ? 1 : exit_code ))"
