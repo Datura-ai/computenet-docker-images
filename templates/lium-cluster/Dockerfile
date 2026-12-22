@@ -77,7 +77,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Overlays the apt rdma-core above: libibverbs loads only providers built with it, so every one comes along.
-# /usr/lib/<uname -m>-linux-gnu/ of the build platform
+# /usr/lib/<uname -m>-linux-gnu/ of the target platform
 COPY --from=rdma-core /out/libdir/ /
 COPY --from=rdma-core /out/usr/bin/ /usr/bin/
 COPY --from=rdma-core /out/etc/libibverbs.d/ /etc/libibverbs.d/

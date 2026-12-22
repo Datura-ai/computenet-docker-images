@@ -124,7 +124,7 @@ cd templates/lium-cluster
 docker buildx bake --push
 # V100 (sm_70) fabrics, after daturaai/pytorch:2.12.0-py3.12-cuda12.6-devel-ubuntu24.04-dind-lium1 is pushed
 docker buildx bake --push cuda126
-# GB10 / DGX Spark (aarch64) fabrics: 0.0.13-cuda13.0-arm64, on the -lium5 base (the only cu13.0 one with arm64)
+# GB10 / DGX Spark (aarch64) fabrics: 0.0.13-cuda13.0-arm64, on the -lium5 base
 docker buildx bake --push arm64
 ```
 
@@ -132,7 +132,7 @@ The backend runs the first official cluster tag that every member's GPU and driv
 cuda12.6 where torch cu130 has no kernels (V100) or the driver predates CUDA 13.0. It does not pick the arm64
 tag until that tag has its own row in `official_templates`.
 
-`docker-bake.hcl` pins each target's platform and base tag. Bump `VERSION` and the tag in the backend's
+`docker-bake.hcl` pins each target's platform and base tag; the cuda126 and arm64 tags are set by hand. Bump `VERSION` and the tag in the backend's
 `official_templates` (`apps/server/src/core/constants.py`) together — the template row is what
 decides which tag a cluster rental actually runs.
 

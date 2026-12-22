@@ -26,8 +26,8 @@ target "cuda126" {
     }
 }
 
-# GB10 / DGX Spark (aarch64): a separate tag, so the x86 image above is not rebuilt. The -lium5 base is the
-# only cu13.0 PyTorch base with an arm64 build.
+# GB10 / DGX Spark (aarch64): a separate tag, so the x86 image above is not rebuilt.
+# The -lium5 PyTorch base has an arm64 build; the default base has none.
 target "arm64" {
     inherits = ["default"]
     tags = ["daturaai/lium-cluster:0.0.13-cuda13.0-arm64"]
