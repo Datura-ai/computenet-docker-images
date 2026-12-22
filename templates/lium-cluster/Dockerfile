@@ -30,10 +30,12 @@ RUN curl -fsSL -o /tmp/rdma-core.tar.gz "https://github.com/linux-rdma/rdma-core
     && tar -xzf /tmp/rdma-core.tar.gz -C /tmp \
     && cmake -S "/tmp/rdma-core-${RDMA_CORE_VERSION}" -B /tmp/build -GNinja \
         -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
-        -DCMAKE_INSTALL_LIBDIR=lib/x86_64-linux-gnu -DCMAKE_INSTALL_SYSCONFDIR=/etc \
+        -DCMAKE_INSTALL_LIBDIR="lib/$(uname -m)-linux-gnu" -DCMAKE_INSTALL_SYSCONFDIR=/etc \
         -DNO_PYVERBS=1 -DNO_MAN_PAGES=1 -DENABLE_STATIC=0 \
     && ninja -C /tmp/build \
-    && DESTDIR=/out ninja -C /tmp/build install
+    && DESTDIR=/out ninja -C /tmp/build install \
+    && mkdir -p /out/libdir/usr/lib \
+    && mv "/out/usr/lib/$(uname -m)-linux-gnu" /out/libdir/usr/lib/
 
 # DAH-6113: AWS EFA. NCCL drives EFA only through the aws-ofi-nccl plugin over libfabric's efa
 # provider; over plain verbs it falls back to TCP on the overlay with no error. Both come from AWS's
@@ -49,7 +51,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 RUN curl -fsSL -o /tmp/efa.tar.gz "https://efa-installer.amazonaws.com/aws-efa-installer-${EFA_INSTALLER_VERSION}.tar.gz" \
     && echo "${EFA_INSTALLER_SHA256}  /tmp/efa.tar.gz" | sha256sum -c - \
     && tar -xzf /tmp/efa.tar.gz -C /tmp \
-    && cd /tmp/aws-efa-installer/DEBS/UBUNTU2404/x86_64 \
+    && cd "/tmp/aws-efa-installer/DEBS/UBUNTU2404/$(uname -m)" \
     && for deb in libfabric1-aws_*.deb libfabric-aws-bin_*.deb libnccl-ofi_*.deb; do dpkg-deb -x "$deb" /out; done \
     && rm /out/opt/amazon/ofi-nccl/lib/libnccl-net.so \
     && echo /opt/amazon/efa/lib > /out/etc/ld.so.conf.d/090_efa.conf
@@ -75,7 +77,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Overlays the apt rdma-core above: libibverbs loads only providers built with it, so every one comes along.
-COPY --from=rdma-core /out/usr/lib/x86_64-linux-gnu/ /usr/lib/x86_64-linux-gnu/
+# /usr/lib/<uname -m>-linux-gnu/ of the build platform
+COPY --from=rdma-core /out/libdir/ /
 COPY --from=rdma-core /out/usr/bin/ /usr/bin/
 COPY --from=rdma-core /out/etc/libibverbs.d/ /etc/libibverbs.d/
 COPY --from=efa /out/opt/amazon/ /opt/amazon/
@@ -84,7 +87,7 @@ COPY --from=efa /out/etc/ld.so.conf.d/ /etc/ld.so.conf.d/
 # EFA). The cu130 base has no CUDA toolkit, only torch's wheel (nvidia/cu13/lib/libcudart.so.13), so link whichever exists.
 RUN cudart=$(ls /usr/local/cuda/lib64/libcudart.so 2>/dev/null \
         || python3 -c "import glob, nvidia; print(sorted(glob.glob(list(nvidia.__path__)[0] + '/*/lib/libcudart.so.[0-9]*'))[0])") \
-    && ln -sf "$(readlink -f "$cudart")" /usr/lib/x86_64-linux-gnu/libcudart.so \
+    && ln -sf "$(readlink -f "$cudart")" "/usr/lib/$(uname -m)-linux-gnu/libcudart.so" \
     && ldconfig \
     && python3 -c "import ctypes; ctypes.CDLL('libcudart.so')"
 # fi_info is the first thing to run when an EFA job is slow: it lists the efa provider or says why not.

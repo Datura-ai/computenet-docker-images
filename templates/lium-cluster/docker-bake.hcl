@@ -9,7 +9,7 @@ variable "BASE_IMAGE" {
 target "default" {
     dockerfile = "Dockerfile"
     tags = ["daturaai/lium-cluster:${VERSION}"]
-    # amd64 only: the base carries CUDA and the RDMA userspace, neither of which ships arm64 here.
+    # amd64 only: this base has no arm64 build. ARM nodes get the separate "arm64" tag below.
     platforms = ["linux/amd64"]
     args = {
         BASE_IMAGE = "${BASE_IMAGE}"
@@ -23,5 +23,16 @@ target "cuda126" {
     tags = ["daturaai/lium-cluster:0.0.13-cuda12.6"]
     args = {
         BASE_IMAGE = "daturaai/pytorch:2.12.0-py3.12-cuda12.6-devel-ubuntu24.04-dind-lium1"
+    }
+}
+
+# GB10 / DGX Spark (aarch64): a separate tag, so the x86 image above is not rebuilt. The -lium5 base is the
+# only cu13.0 PyTorch base with an arm64 build.
+target "arm64" {
+    inherits = ["default"]
+    tags = ["daturaai/lium-cluster:0.0.13-cuda13.0-arm64"]
+    platforms = ["linux/arm64"]
+    args = {
+        BASE_IMAGE = "daturaai/pytorch:2.12.0-py3.12-cuda13.0.2-devel-ubuntu24.04-dind-lium5"
     }
 }
