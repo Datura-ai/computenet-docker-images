@@ -54,4 +54,6 @@ Build:
 
 ```bash
 docker buildx bake --builder luim-multi --push
+# GB10 / DGX Spark (aarch64) hosts: 0.0.2-arm64
+docker buildx bake --builder luim-multi --push arm64
 ```
