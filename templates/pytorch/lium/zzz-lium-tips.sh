@@ -20,7 +20,7 @@ PY
     echo "tips   : keep notebooks and results in ${_lium_vol:-/root}, the pod volume: everything outside it is wiped on reboot (HF_HOME=/workspace/hf)"
     unset _lium_vol
     cat <<'EOF'
-         pip installs into the system python (PEP 668 handled); torch is pinned via /etc/pip/constraints.txt,
+         pip installs into the system python (PEP 668 handled); torch keeps its CUDA via /etc/pip/constraints.txt,
          bypass once with PIP_CONSTRAINT=/dev/null pip install ...   |  uv, ffmpeg, tesseract, rsync, nvcc included
          background jobs: nohup setsid CMD > log 2>&1 < /dev/null &   |  lium-gpu-check prints GPU/torch/arch status
 EOF
