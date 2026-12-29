@@ -138,6 +138,8 @@ RUN if [ -n "${PYTHON_VERSION}" ]; then \
 COPY --from=scripts start.sh computenet.txt /tmp/computenet-scripts/
 COPY daemon.json config.toml containerd.toml nvidia-setup.sh pytorch-entrypoint.sh /tmp/pytorch-files/
 RUN rm -f /etc/ssh/ssh_host_* && \
+    # root may only log in with a key, so a password prompt can never succeed: without the key say "Permission denied (publickey)"
+    mkdir -p /etc/ssh/sshd_config.d && echo 'PasswordAuthentication no' > /etc/ssh/sshd_config.d/10-lium.conf && \
     install -m 0755 /tmp/computenet-scripts/start.sh /start.sh && \
     install -m 0644 /tmp/computenet-scripts/computenet.txt /etc/computenet.txt && \
     install -m 0644 -D /tmp/pytorch-files/daemon.json /etc/docker/daemon.json && \
