@@ -21,6 +21,8 @@ for leftover in /root/.cache /root/.launchpadlib /root/.wget-hsts /root/.local/s
     [ ! -e "$leftover" ] || { echo "image leaves $leftover in /root"; exit 1; }
 done
 echo "/root holds no build leftovers"
+/usr/sbin/sshd -T | grep -qx 'passwordauthentication no' || { echo "sshd asks for a password"; exit 1; }
+echo "sshd takes keys only"
 [ "$ENABLE_DIND" = true ] || exit 0
 # The validator mounts the pod's volume over /root after `docker run`, when Jupyter may already be up; a kernel
 # must still start. tmpfs stands in for the volume (mounting needs the --privileged a DinD image is booted with).

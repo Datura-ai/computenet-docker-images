@@ -133,7 +133,7 @@ start_jupyter() {
         # Jupyter opens in the pod volume, which survives a reboot; the validator names its path (default /root).
         mkdir -p /workspace "$LIUM_VOLUME_DIR" && \
         cd / && \
-        JUPYTER_RUNTIME_DIR=/run/jupyter nohup jupyter lab --allow-root --no-browser --port=8888 --ip=* --FileContentsManager.delete_to_trash=False --ServerApp.terminado_settings='{"shell_command":["/bin/bash"]}' --ServerApp.token=$JUPYTER_PASSWORD --ServerApp.allow_origin=* --ServerApp.preferred_dir="$LIUM_VOLUME_DIR" &> /jupyter.log &
+        JUPYTER_RUNTIME_DIR=/run/jupyter nohup jupyter lab --allow-root --no-browser --port=8888 --ip=* --FileContentsManager.delete_to_trash=False --ServerApp.terminado_settings='{"shell_command":["/bin/bash"]}' --ServerApp.token=$JUPYTER_PASSWORD --ServerApp.preferred_dir="$LIUM_VOLUME_DIR" &> /jupyter.log &
         echo "Jupyter Lab started"
     fi
 }
